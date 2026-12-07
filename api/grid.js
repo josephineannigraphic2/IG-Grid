@@ -1,37 +1,23 @@
 export default async function handler(req, res) {
   const NOTION_KEY = process.env.NOTION_API_KEY;
   const DATABASE_ID = process.env.NOTION_DATABASE_ID;
-  const NOTION_VERSION = "2026-12-01";
-
-  const headers = {
-    Authorization: `Bearer ${NOTION_KEY}`,
-    "Notion-Version": NOTION_VERSION,
-    "Content-Type": "application/json",
-  };
 
   try {
-    const dbRes = await fetch(`https://api.notion.com/v1/databases/${DATABASE_ID}`, {
-      headers,
-    });
-    const dbData = await dbRes.json();
-
-    if (!dbRes.ok) {
-      return res.status(dbRes.status).json({ error: dbData.message });
-    }
-
-    const dataSourceId = dbData.data_sources?.[0]?.id || DATABASE_ID;
-    const queryEndpoint = dbData.data_sources?.[0]?.id
-      ? `https://api.notion.com/v1/data_sources/${dataSourceId}/query`
-      : `https://api.notion.com/v1/databases/${DATABASE_ID}/query`;
-
-    const queryRes = await fetch(queryEndpoint, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        sorts: [{ property: "Publish Date", direction: "descending" }],
-        page_size: 30,
-      }),
-    });
+    const queryRes = await fetch(
+      `https://api.notion.com/v1/databases/${DATABASE_ID}/query`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${NOTION_KEY}`,
+          "Notion-Version": "2022-06-28",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          sorts: [{ property: "Publish Date", direction: "descending" }],
+          page_size: 30,
+        }),
+      }
+    );
 
     const queryData = await queryRes.json();
     if (!queryRes.ok) {
