@@ -101,8 +101,13 @@ export default async function handler(req, res) {
         .map((t) => t.plain_text)
         .join("");
 
-      // 1. STORIES (Excluded from Feed & Reels tabs; sent to stories.html)
+      // 1. STORIES (Hide "Scheduled" and "Posted" stories from the preview)
       if (format === "story") {
+        const normalizedStatus = status.trim().toLowerCase();
+        if (normalizedStatus === "scheduled" || normalizedStatus === "posted") {
+          continue;
+        }
+
         stories.push({
           id: page.id,
           title,
@@ -139,21 +144,4 @@ export default async function handler(req, res) {
       }
     }
 
-    const allReels = [...reelsOnly, ...feedPosts.filter((p) => p.isReel)].sort(
-      (a, b) => (b.date || "").localeCompare(a.date || "")
-    );
-
-    const sortedStories = [...stories].sort((a, b) =>
-      (a.date || "").localeCompare(b.date || "")
-    );
-
-    res.setHeader("Cache-Control", "no-store, max-age=0");
-    return res.status(200).json({
-      posts: feedPosts,
-      reels: allReels,
-      stories: sortedStories,
-    });
-  } catch (err) {
-    return res.status(500).json({ error: err.message });
-  }
-}
+    const allReels = [...reelsOnly, ...feedPosts.filter((p) => p
