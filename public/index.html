@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Josephine Anni — IG Grid Preview</title>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
   <style>
     :root {
       --bg: #ffffff;
@@ -42,7 +43,18 @@
       padding: 10px 14px;
       border-bottom: 1px solid var(--border);
     }
+    .handle-wrap { display: flex; align-items: center; gap: 8px; }
     .handle { font-weight: 700; font-size: 14px; }
+    .save-pill {
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--btn-bg);
+      padding: 2px 7px;
+      border-radius: 10px;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+    .save-pill.show { opacity: 1; }
     .actions { display: flex; gap: 6px; }
     button {
       background: var(--btn-bg);
@@ -58,7 +70,6 @@
     /* Profile Header */
     .profile-header {
       padding: 14px 16px;
-      border-bottom: 1px solid var(--border);
     }
     .profile-top {
       display: flex;
@@ -82,6 +93,27 @@
     .stat-label { color: var(--muted); font-size: 11px; }
     .bio-name { font-weight: 600; font-size: 13px; margin-bottom: 3px; }
     .bio-text { font-size: 12px; line-height: 1.45; color: var(--text); white-space: pre-line; }
+    /* Grid / Reels Tab Bar */
+    .tab-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      background: transparent;
+      border-radius: 0;
+      padding: 10px 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      border-bottom: 2px solid transparent;
+    }
+    .tab-btn.active {
+      color: var(--text);
+      border-bottom: 2px solid var(--text);
+    }
     /* Grid */
     .grid {
       display: grid;
@@ -94,13 +126,17 @@
       aspect-ratio: 4 / 5;
       background: var(--bg);
       overflow: hidden;
-      cursor: pointer;
+      cursor: grab;
+      user-select: none;
     }
+    .cell:active { cursor: grabbing; }
+    .cell.sortable-ghost { opacity: 0.35; }
     .cell img, .cell video {
       width: 100%;
       height: 100%;
       object-fit: cover;
       display: block;
+      pointer-events: none;
     }
     .badge {
       position: absolute;
@@ -209,7 +245,10 @@
 <body>
   <div class="phone-frame">
     <div class="toolbar">
-      <span class="handle">@josephineanni</span>
+      <div class="handle-wrap">
+        <span class="handle">@josephineanni</span>
+        <span id="savePill" class="save-pill">Saved ✓</span>
+      </div>
       <div class="actions">
         <button id="themeBtn" title="Toggle Dark Mode">🌓</button>
         <button id="refreshBtn">↻ Refresh</button>
@@ -240,6 +279,25 @@ Plaza Senayan Level3 | Plaza Indonesia Level4 |
 Lippo Mall Puri GF (pop-up)</div>
     </div>
 
+    <!-- Grid vs Reels Tab Switcher -->
+    <div class="tab-bar">
+      <button id="tabGrid" class="tab-btn active" title="Posts Grid">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="18" height="18" rx="1"></rect>
+          <line x1="9" y1="3" x2="9" y2="21"></line>
+          <line x1="15" y1="3" x2="15" y2="21"></line>
+          <line x1="3" y1="9" x2="21" y2="9"></line>
+          <line x1="3" y1="15" x2="21" y2="15"></line>
+        </svg>
+      </button>
+      <button id="tabReels" class="tab-btn" title="Reels">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="18" height="18" rx="4"></rect>
+          <polygon points="10 8 16 12 10 16 10 8" fill="currentColor" stroke="none"></polygon>
+        </svg>
+      </button>
+    </div>
+
     <div id="grid" class="grid"></div>
     <div id="status" class="status-msg">Loading grid...</div>
   </div>
@@ -263,12 +321,27 @@ Lippo Mall Puri GF (pop-up)</div>
     const statusEl = document.getElementById("status");
     const refreshBtn = document.getElementById("refreshBtn");
     const postCountEl = document.getElementById("postCount");
+    const savePillEl = document.getElementById("savePill");
     const modalEl = document.getElementById("modal");
     const mediaStage = document.getElementById("mediaStage");
     const dotsContainer = document.getElementById("dotsContainer");
+    const tabGridBtn = document.getElementById("tabGrid");
+    const tabReelsBtn = document.getElementById("tabReels");
 
+    let allPosts = [];
+    let currentTab = "grid"; // "grid" or "reels"
+    let sortableInstance = null;
+    let isDragging = false;
     let activeSlides = [];
     let currentSlide = 0;
+
+    function showSaveStatus(text) {
+      savePillEl.textContent = text;
+      savePillEl.classList.add("show");
+      if (text.includes("✓")) {
+        setTimeout(() => savePillEl.classList.remove("show"), 2000);
+      }
+    }
 
     function closeModal() {
       modalEl.classList.remove("open");
@@ -310,6 +383,7 @@ Lippo Mall Puri GF (pop-up)</div>
     };
 
     function openPostModal(post) {
+      if (isDragging) return;
       if (post.isReel && post.mediaItems.length === 2 && post.mediaItems[1].type === "video") {
         activeSlides = [post.mediaItems[1]];
       } else {
@@ -327,6 +401,104 @@ Lippo Mall Puri GF (pop-up)</div>
       modalEl.classList.add("open");
     }
 
+    async function saveOrderToNotion() {
+      const cells = Array.from(gridEl.querySelectorAll(".cell"));
+      const orderedIds = cells.map((el) => el.dataset.id);
+
+      // Update local array order to match DOM
+      const idMap = new Map(allPosts.map((p) => [p.id, p]));
+      allPosts = orderedIds.map((id) => idMap.get(id)).filter(Boolean);
+
+      showSaveStatus("Saving order...");
+      try {
+        const res = await fetch("/api/grid", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orderedIds }),
+        });
+        if (!res.ok) throw new Error("Save failed");
+        showSaveStatus("Order saved ✓");
+      } catch (err) {
+        showSaveStatus("Save error");
+      }
+    }
+
+    function renderGrid() {
+      gridEl.innerHTML = "";
+      if (sortableInstance) {
+        sortableInstance.destroy();
+        sortableInstance = null;
+      }
+
+      const visiblePosts =
+        currentTab === "reels" ? allPosts.filter((p) => p.isReel) : allPosts;
+
+      if (!visiblePosts.length) {
+        statusEl.style.display = "block";
+        statusEl.textContent =
+          currentTab === "reels"
+            ? "No Reels found in Notion yet."
+            : "No posts with images found in Notion.";
+        return;
+      }
+
+      statusEl.style.display = "none";
+      visiblePosts.forEach((post) => {
+        const cell = document.createElement("div");
+        cell.className = "cell";
+        cell.dataset.id = post.id;
+
+        const thumbHtml =
+          post.cover.type === "video"
+            ? `<video src="${post.cover.url}#t=0.1" muted preload="metadata"></video>`
+            : `<img src="${post.cover.url}" alt="${post.title}" loading="lazy" />`;
+
+        const badgeHtml = post.isReel
+          ? '<span class="badge">▶</span>'
+          : post.isCarousel
+          ? '<span class="badge">❐</span>'
+          : "";
+
+        cell.innerHTML = thumbHtml + badgeHtml;
+        cell.onclick = () => openPostModal(post);
+        gridEl.appendChild(cell);
+      });
+
+      // Enable drag-and-drop sorting on the main Grid tab
+      if (currentTab === "grid" && window.Sortable) {
+        sortableInstance = new Sortable(gridEl, {
+          animation: 180,
+          delay: 80,
+          delayOnTouchOnly: true,
+          onStart: () => {
+            isDragging = true;
+          },
+          onEnd: (evt) => {
+            setTimeout(() => {
+              isDragging = false;
+            }, 50);
+            if (evt.oldIndex !== evt.newIndex) {
+              saveOrderToNotion();
+            }
+          },
+        });
+      }
+    }
+
+    tabGridBtn.onclick = () => {
+      currentTab = "grid";
+      tabGridBtn.classList.add("active");
+      tabReelsBtn.classList.remove("active");
+      renderGrid();
+    };
+
+    tabReelsBtn.onclick = () => {
+      currentTab = "reels";
+      tabReelsBtn.classList.add("active");
+      tabGridBtn.classList.remove("active");
+      renderGrid();
+    };
+
     async function loadGrid() {
       refreshBtn.textContent = "Syncing...";
       statusEl.style.display = "block";
@@ -339,33 +511,9 @@ Lippo Mall Puri GF (pop-up)</div>
 
         if (!res.ok) throw new Error(data.error || "Failed to load");
 
-        postCountEl.textContent = data.posts.length;
-
-        if (!data.posts.length) {
-          statusEl.textContent = "No posts with images found in Notion.";
-          return;
-        }
-
-        statusEl.style.display = "none";
-        data.posts.forEach((post) => {
-          const cell = document.createElement("div");
-          cell.className = "cell";
-
-          const thumbHtml =
-            post.cover.type === "video"
-              ? `<video src="${post.cover.url}#t=0.1" muted preload="metadata"></video>`
-              : `<img src="${post.cover.url}" alt="${post.title}" loading="lazy" />`;
-
-          const badgeHtml = post.isReel
-            ? '<span class="badge">▶</span>'
-            : post.isCarousel
-            ? '<span class="badge">❐</span>'
-            : "";
-
-          cell.innerHTML = thumbHtml + badgeHtml;
-          cell.onclick = () => openPostModal(post);
-          gridEl.appendChild(cell);
-        });
+        allPosts = data.posts;
+        postCountEl.textContent = allPosts.length;
+        renderGrid();
       } catch (err) {
         statusEl.textContent = `Error: ${err.message}`;
       } finally {
