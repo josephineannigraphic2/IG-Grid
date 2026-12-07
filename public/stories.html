@@ -56,26 +56,81 @@
       cursor: pointer;
     }
     button:hover { opacity: 0.85; }
-    /* Story Sequence Selector Pills */
-    .sequence-bar {
+    /* Highlight Circles Row */
+    .circles-bar {
       display: flex;
-      gap: 6px;
-      padding: 8px 12px;
+      gap: 14px;
+      padding: 12px 14px;
       overflow-x: auto;
       border-bottom: 1px solid var(--border);
+      scrollbar-width: none;
     }
-    .seq-pill {
-      background: var(--btn-bg);
-      color: var(--muted);
-      font-size: 11px;
-      padding: 5px 10px;
-      border-radius: 14px;
-      white-space: nowrap;
+    .circles-bar::-webkit-scrollbar { display: none; }
+    .circle-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
       flex-shrink: 0;
+      width: 62px;
+      background: transparent;
+      padding: 0;
     }
-    .seq-pill.active {
-      background: var(--text);
-      color: var(--bg);
+    .circle-ring {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      padding: 2px;
+      background: var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.15s ease;
+    }
+    .circle-item:hover .circle-ring {
+      transform: scale(1.04);
+    }
+    .circle-item.active .circle-ring {
+      background: linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%);
+    }
+    .circle-inner {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: var(--bg);
+      padding: 2px;
+      overflow: hidden;
+    }
+    .circle-inner img, .circle-inner video {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+      display: block;
+    }
+    .circle-label {
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--muted);
+      max-width: 62px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: center;
+    }
+    .circle-item.active .circle-label {
+      color: var(--text);
+      font-weight: 600;
+    }
+    .circle-sublabel {
+      font-size: 9.5px;
+      color: var(--muted);
+      max-width: 62px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      margin-top: -3px;
     }
     /* 9:16 Story Stage */
     .story-stage {
@@ -203,7 +258,8 @@
       </div>
     </div>
 
-    <div id="sequenceBar" class="sequence-bar"></div>
+    <!-- Circular Highlights Selector Bar -->
+    <div id="circlesBar" class="circles-bar"></div>
 
     <div id="storyStage" class="story-stage" style="display:none;">
       <div class="overlay-top">
@@ -234,7 +290,7 @@
   </div>
 
   <script>
-    const sequenceBar = document.getElementById("sequenceBar");
+    const circlesBar = document.getElementById("circlesBar");
     const storyStage = document.getElementById("storyStage");
     const progressBars = document.getElementById("progressBars");
     const slideCounter = document.getElementById("slideCounter");
@@ -246,15 +302,23 @@
     const statusEl = document.getElementById("status");
     const refreshBtn = document.getElementById("refreshBtn");
 
-    let storyGroups = []; // [{ label, slides: [...] }]
+    let storyGroups = [];
     let activeGroupIdx = 0;
     let currentSlideIdx = 0;
+
+    function formatShortDate(isoDate) {
+      if (!isoDate) return "";
+      const [y, m, d] = isoDate.split("-");
+      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const monthName = months[parseInt(m, 10) - 1];
+      return monthName ? `${monthName} ${parseInt(d, 10)}` : isoDate;
+    }
 
     function buildGroups(stories) {
       if (!stories.length) return [];
       const groups = [];
 
-      // "All Stories" combined sequence first
+      // "All" combined sequence circle first
       const allSlides = stories.flatMap((s) =>
         s.slides.map((m) => ({
           ...m,
@@ -262,13 +326,20 @@
           meta: [s.date, s.status].filter(Boolean).join(" • "),
         }))
       );
-      groups.push({ label: `All (${allSlides.length})`, slides: allSlides });
+      groups.push({
+        label: "All Stories",
+        sublabel: `${allSlides.length} frames`,
+        cover: allSlides[0],
+        slides: allSlides,
+      });
 
-      // Individual Notion Story rows / dates as selectable pills
+      // Individual Notion Story rows as Highlight circles
       stories.forEach((s) => {
-        const label = s.date ? `${s.date} — ${s.title}` : s.title;
+        const shortDate = formatShortDate(s.date);
         groups.push({
-          label,
+          label: s.title,
+          sublabel: shortDate || `${s.slides.length} slides`,
+          cover: s.slides[0],
           slides: s.slides.map((m) => ({
             ...m,
             title: s.caption || s.title,
@@ -280,12 +351,24 @@
       return groups;
     }
 
-    function renderPills() {
-      sequenceBar.innerHTML = storyGroups
-        .map(
-          (g, idx) =>
-            `<button class="seq-pill ${idx === activeGroupIdx ? "active" : ""}" onclick="selectGroup(${idx})">${g.label}</button>`
-        )
+    function renderCircles() {
+      circlesBar.innerHTML = storyGroups
+        .map((g, idx) => {
+          const coverHtml =
+            g.cover.type === "video"
+              ? `<video src="${g.cover.url}#t=0.1" muted preload="metadata"></video>`
+              : `<img src="${g.cover.url}" alt="${g.label}" />`;
+
+          return `
+            <button class="circle-item ${idx === activeGroupIdx ? "active" : ""}" onclick="selectGroup(${idx})" title="${g.label}${g.sublabel ? " (" + g.sublabel + ")" : ""}">
+              <div class="circle-ring">
+                <div class="circle-inner">${coverHtml}</div>
+              </div>
+              <span class="circle-label">${g.label}</span>
+              ${g.sublabel ? `<span class="circle-sublabel">${g.sublabel}</span>` : ""}
+            </button>
+          `;
+        })
         .join("");
     }
 
@@ -319,7 +402,7 @@
     window.selectGroup = (idx) => {
       activeGroupIdx = idx;
       currentSlideIdx = 0;
-      renderPills();
+      renderCircles();
       renderSlide();
     };
 
@@ -328,7 +411,7 @@
       const next = currentSlideIdx + dir;
       if (next < 0) return;
       if (next >= slides.length) {
-        currentSlideIdx = 0; // Loop back to first slide
+        currentSlideIdx = 0;
       } else {
         currentSlideIdx = next;
       }
@@ -345,7 +428,7 @@
       statusEl.style.display = "block";
       statusEl.textContent = "Fetching stories from Notion...";
       storyStage.style.display = "none";
-      sequenceBar.innerHTML = "";
+      circlesBar.innerHTML = "";
 
       try {
         const res = await fetch("/api/grid");
@@ -363,7 +446,7 @@
         storyStage.style.display = "flex";
         activeGroupIdx = 0;
         currentSlideIdx = 0;
-        renderPills();
+        renderCircles();
         renderSlide();
       } catch (err) {
         statusEl.textContent = `Error: ${err.message}`;
