@@ -144,4 +144,22 @@ export default async function handler(req, res) {
       }
     }
 
-    const allReels = [...reelsOnly, ...feedPosts.filter((p) => p
+    const allReels = [...reelsOnly, ...feedPosts.filter((p) => p.isReel)].sort(
+      (a, b) => (b.date || "").localeCompare(a.date || "")
+    );
+
+    // Latest to oldest date order
+    const sortedStories = [...stories].sort((a, b) =>
+      (b.date || "").localeCompare(a.date || "")
+    );
+
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    return res.status(200).json({
+      posts: feedPosts,
+      reels: allReels,
+      stories: sortedStories,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+}
