@@ -8,7 +8,7 @@ export default async function handler(req, res) {
     "Content-Type": "application/json",
   };
 
-  // SAVE NEW ORDER WHEN TILES ARE DRAGGED & DROPPED
+  // SAVE NEW FEED ORDER WHEN TILES ARE DRAGGED & DROPPED
   if (req.method === "POST") {
     try {
       const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
@@ -34,7 +34,7 @@ export default async function handler(req, res) {
     }
   }
 
-  // FETCH POSTS (SORTED BY SORT ORDER FIRST, THEN PUBLISH DATE)
+  // FETCH FEED POSTS & REELS
   try {
     const queryRes = await fetch(
       `https://api.notion.com/v1/databases/${DATABASE_ID}/query`,
@@ -46,7 +46,7 @@ export default async function handler(req, res) {
             { property: "Sort Order", direction: "ascending" },
             { property: "Publish Date", direction: "descending" },
           ],
-          page_size: 30,
+          page_size: 50,
         }),
       }
     );
@@ -60,53 +60,80 @@ export default async function handler(req, res) {
       /\.(mp4|mov|webm|m4v)(\?|$)/i.test(name) ||
       /\.(mp4|mov|webm|m4v)(\?|$)/i.test(url);
 
-    const posts = queryData.results
-      .map((page) => {
-        const props = page.properties;
-        const rawFiles = props.Media?.files || [];
+    const feedPosts = [];
+    const reelsOnly = [];
 
-        const mediaItems = rawFiles
-          .map((file) => {
-            const url =
-              file.type === "file"
-                ? file.file.url
-                : file.type === "external"
-                ? file.external.url
-                : null;
-            if (!url) return null;
-            return {
-              url,
-              type: isVideoFile(file.name, url) ? "video" : "image",
-            };
-          })
-          .filter(Boolean);
+    for (const page of queryData.results) {
+      const props = page.properties;
+      const rawFiles = props.Media?.files || [];
 
-        if (!mediaItems.length) return null;
+      const mediaItems = rawFiles
+        .map((file) => {
+          const url =
+            file.type === "file"
+              ? file.file.url
+              : file.type === "external"
+              ? file.external.url
+              : null;
+          if (!url) return null;
+          return {
+            url,
+            type: isVideoFile(file.name, url) ? "video" : "image",
+          };
+        })
+        .filter(Boolean);
 
-        const isReel =
-          mediaItems.some((m) => m.type === "video") && mediaItems.length <= 2;
-        const isCarousel = !isReel && mediaItems.length > 1;
+      if (!mediaItems.length) continue;
 
-        const captionText = (props.Caption?.rich_text || [])
-          .map((t) => t.plain_text)
-          .join("");
+      const format = (
+        props.Format?.select?.name ||
+        props.Format?.rich_text?.[0]?.plain_text ||
+        "Post"
+      )
+        .trim()
+        .toLowerCase();
 
-        return {
-          id: page.id,
-          title: props.Name?.title?.[0]?.plain_text || "Untitled",
-          caption: captionText,
-          status: props.Status?.status?.name || props.Status?.select?.name || "",
-          date: props["Publish Date"]?.date?.start || "",
-          cover: mediaItems[0],
-          mediaItems,
-          isReel,
-          isCarousel,
-        };
-      })
-      .filter(Boolean);
+      const title = props.Name?.title?.[0]?.plain_text || "Untitled";
+      const date = props["Publish Date"]?.date?.start || "";
+      const hasVideo = mediaItems.some((m) => m.type === "video");
+      const isReel = format === "reel" || (hasVideo && mediaItems.length <= 2);
+      const isCarousel = !isReel && mediaItems.length > 1;
+      const captionText = (props.Caption?.rich_text || [])
+        .map((t) => t.plain_text)
+        .join("");
+
+      const postObj = {
+        id: page.id,
+        title,
+        caption: captionText,
+        status: props.Status?.status?.name || props.Status?.select?.name || "",
+        date,
+        cover: mediaItems[0],
+        mediaItems,
+        isReel,
+        isCarousel,
+        reelsTabOnly: format === "reel",
+      };
+
+      // Format = "Reel" -> Shows ONLY on the Reels tab
+      // Format = "Post" -> Shows on the Feed tab (and also on Reels tab if it contains a video)
+      if (format === "reel") {
+        reelsOnly.push(postObj);
+      } else {
+        feedPosts.push(postObj);
+      }
+    }
+
+    // Sort Reels tab by Publish Date (newest first)
+    const allReels = [...reelsOnly, ...feedPosts.filter((p) => p.isReel)].sort(
+      (a, b) => (b.date || "").localeCompare(a.date || "")
+    );
 
     res.setHeader("Cache-Control", "no-store, max-age=0");
-    return res.status(200).json({ posts });
+    return res.status(200).json({
+      posts: feedPosts,
+      reels: allReels,
+    });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
