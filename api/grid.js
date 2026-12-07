@@ -51,14 +51,19 @@ export default async function handler(req, res) {
 
         if (!mediaItems.length) return null;
 
-        // If first item is a cover image and second is a single video, treat as Reel
         const isReel =
           mediaItems.some((m) => m.type === "video") && mediaItems.length <= 2;
         const isCarousel = !isReel && mediaItems.length > 1;
 
+        // Join all rich_text blocks so multi-paragraph captions stay intact
+        const captionText = (props.Caption?.rich_text || [])
+          .map((t) => t.plain_text)
+          .join("");
+
         return {
           id: page.id,
           title: props.Name?.title?.[0]?.plain_text || "Untitled",
+          caption: captionText,
           status: props.Status?.status?.name || props.Status?.select?.name || "",
           date: props["Publish Date"]?.date?.start || "",
           cover: mediaItems[0],
