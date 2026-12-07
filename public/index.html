@@ -83,7 +83,6 @@
       border-radius: 50%;
       object-fit: cover;
       background: #111111;
-      color: #ffffff;
       border: 1px solid var(--border);
       flex-shrink: 0;
     }
@@ -129,7 +128,12 @@
       cursor: grab;
       user-select: none;
     }
+    .cell.reels-mode {
+      aspect-ratio: 9 / 16;
+      cursor: pointer;
+    }
     .cell:active { cursor: grabbing; }
+    .cell.reels-mode:active { cursor: pointer; }
     .cell.sortable-ghost { opacity: 0.35; }
     .cell img, .cell video {
       width: 100%;
@@ -149,13 +153,24 @@
       border-radius: 4px;
       pointer-events: none;
     }
+    .date-tag {
+      position: absolute;
+      bottom: 6px;
+      left: 6px;
+      background: rgba(0, 0, 0, 0.65);
+      color: #fff;
+      font-size: 10px;
+      padding: 2px 5px;
+      border-radius: 4px;
+      pointer-events: none;
+    }
     .status-msg {
       padding: 32px 16px;
       text-align: center;
       color: var(--muted);
       font-size: 13px;
     }
-    /* Interactive Modal */
+    /* Feed Post Modal with Swipe Support */
     .modal {
       display: none;
       position: fixed;
@@ -183,12 +198,21 @@
       justify-content: center;
       min-height: 280px;
       max-height: 400px;
+      touch-action: pan-y;
+      user-select: none;
+      cursor: grab;
+      overflow: hidden;
     }
+    .media-stage:active { cursor: grabbing; }
     .media-stage img, .media-stage video {
       width: 100%;
       max-height: 400px;
       object-fit: contain;
       display: block;
+      transition: transform 0.2s ease;
+    }
+    .media-stage img {
+      pointer-events: none;
     }
     .nav-arrow {
       position: absolute;
@@ -219,6 +243,7 @@
       font-size: 11px;
       padding: 3px 8px;
       border-radius: 12px;
+      pointer-events: none;
     }
     .dots {
       display: flex;
@@ -232,11 +257,9 @@
       border-radius: 50%;
       background: var(--muted);
       opacity: 0.35;
+      cursor: pointer;
     }
-    .dot.active {
-      background: #0095f6;
-      opacity: 1;
-    }
+    .dot.active { background: #0095f6; opacity: 1; }
     .modal-info { padding: 12px 14px 16px; font-size: 12.5px; line-height: 1.45; }
     .modal-caption { white-space: pre-line; color: var(--text); }
     .modal-meta { color: var(--muted); font-size: 11px; margin-top: 8px; }
@@ -281,7 +304,7 @@ Lippo Mall Puri GF (pop-up)</div>
 
     <!-- Grid vs Reels Tab Switcher -->
     <div class="tab-bar">
-      <button id="tabGrid" class="tab-btn active" title="Posts Grid">
+      <button id="tabGrid" class="tab-btn active" title="Feed Grid">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <rect x="3" y="3" width="18" height="18" rx="1"></rect>
           <line x1="9" y1="3" x2="9" y2="21"></line>
@@ -328,12 +351,18 @@ Lippo Mall Puri GF (pop-up)</div>
     const tabGridBtn = document.getElementById("tabGrid");
     const tabReelsBtn = document.getElementById("tabReels");
 
-    let allPosts = [];
-    let currentTab = "grid"; // "grid" or "reels"
+    let allFeedPosts = [];
+    let allReels = [];
+    let currentTab = "grid";
     let sortableInstance = null;
     let isDragging = false;
     let activeSlides = [];
     let currentSlide = 0;
+
+    // Carousel swipe/drag gesture tracking
+    let swipeStartX = 0;
+    let swipeDeltaX = 0;
+    let isSwiping = false;
 
     function showSaveStatus(text) {
       savePillEl.textContent = text;
@@ -360,10 +389,10 @@ Lippo Mall Puri GF (pop-up)</div>
       if (total > 1) {
         mediaHtml += `<span class="slide-pill">${currentSlide + 1}/${total}</span>`;
         if (currentSlide > 0) {
-          mediaHtml += `<button class="nav-arrow prev" onclick="changeSlide(-1)">‹</button>`;
+          mediaHtml += `<button class="nav-arrow prev" onclick="event.stopPropagation(); changeSlide(-1)">‹</button>`;
         }
         if (currentSlide < total - 1) {
-          mediaHtml += `<button class="nav-arrow next" onclick="changeSlide(1)">›</button>`;
+          mediaHtml += `<button class="nav-arrow next" onclick="event.stopPropagation(); changeSlide(1)">›</button>`;
         }
       }
 
@@ -372,7 +401,7 @@ Lippo Mall Puri GF (pop-up)</div>
       dotsContainer.innerHTML =
         total > 1
           ? activeSlides
-              .map((_, i) => `<span class="dot ${i === currentSlide ? "active" : ""}"></span>`)
+              .map((_, i) => `<span class="dot ${i === currentSlide ? "active" : ""}" onclick="goToSlide(${i})"></span>`)
               .join("")
           : "";
     }
@@ -381,6 +410,65 @@ Lippo Mall Puri GF (pop-up)</div>
       currentSlide = Math.max(0, Math.min(activeSlides.length - 1, currentSlide + step));
       renderSlide();
     };
+
+    window.goToSlide = (index) => {
+      currentSlide = index;
+      renderSlide();
+    };
+
+    // Touch & Mouse Swipe Listeners for Carousel Stage
+    function startSwipe(clientX) {
+      if (activeSlides.length <= 1) return;
+      swipeStartX = clientX;
+      swipeDeltaX = 0;
+      isSwiping = true;
+      const activeMedia = mediaStage.querySelector("img, video");
+      if (activeMedia) activeMedia.style.transition = "none";
+    }
+
+    function moveSwipe(clientX) {
+      if (!isSwiping) return;
+      swipeDeltaX = clientX - swipeStartX;
+      const activeMedia = mediaStage.querySelector("img, video");
+      if (activeMedia) {
+        activeMedia.style.transform = `translateX(${swipeDeltaX * 0.45}px)`;
+      }
+    }
+
+    function endSwipe() {
+      if (!isSwiping) return;
+      isSwiping = false;
+      const activeMedia = mediaStage.querySelector("img, video");
+      if (activeMedia) {
+        activeMedia.style.transition = "transform 0.2s ease";
+        activeMedia.style.transform = "translateX(0px)";
+      }
+
+      if (swipeDeltaX < -45 && currentSlide < activeSlides.length - 1) {
+        changeSlide(1);
+      } else if (swipeDeltaX > 45 && currentSlide > 0) {
+        changeSlide(-1);
+      }
+      swipeDeltaX = 0;
+    }
+
+    mediaStage.addEventListener("touchstart", (e) => startSwipe(e.touches[0].clientX), { passive: true });
+    mediaStage.addEventListener("touchmove", (e) => moveSwipe(e.touches[0].clientX), { passive: true });
+    mediaStage.addEventListener("touchend", endSwipe);
+
+    mediaStage.addEventListener("mousedown", (e) => {
+      if (e.target.closest("button")) return;
+      startSwipe(e.clientX);
+    });
+    window.addEventListener("mousemove", (e) => moveSwipe(e.clientX));
+    window.addEventListener("mouseup", endSwipe);
+
+    window.addEventListener("keydown", (e) => {
+      if (!modalEl.classList.contains("open")) return;
+      if (e.key === "ArrowLeft") changeSlide(-1);
+      if (e.key === "ArrowRight") changeSlide(1);
+      if (e.key === "Escape") closeModal();
+    });
 
     function openPostModal(post) {
       if (isDragging) return;
@@ -393,7 +481,13 @@ Lippo Mall Puri GF (pop-up)</div>
       currentSlide = 0;
       renderSlide();
 
-      const typeLabel = post.isReel ? "Reel" : post.isCarousel ? "Carousel" : "Post";
+      const typeLabel = post.reelsTabOnly
+        ? "Reel (Reels Tab Only)"
+        : post.isReel
+        ? "Reel"
+        : post.isCarousel
+        ? "Carousel"
+        : "Post";
       document.getElementById("modalCaption").textContent = post.caption || post.title;
       document.getElementById("modalMeta").textContent =
         [typeLabel, post.status, post.date].filter(Boolean).join(" • ");
@@ -405,9 +499,8 @@ Lippo Mall Puri GF (pop-up)</div>
       const cells = Array.from(gridEl.querySelectorAll(".cell"));
       const orderedIds = cells.map((el) => el.dataset.id);
 
-      // Update local array order to match DOM
-      const idMap = new Map(allPosts.map((p) => [p.id, p]));
-      allPosts = orderedIds.map((id) => idMap.get(id)).filter(Boolean);
+      const idMap = new Map(allFeedPosts.map((p) => [p.id, p]));
+      allFeedPosts = orderedIds.map((id) => idMap.get(id)).filter(Boolean);
 
       showSaveStatus("Saving order...");
       try {
@@ -430,22 +523,21 @@ Lippo Mall Puri GF (pop-up)</div>
         sortableInstance = null;
       }
 
-      const visiblePosts =
-        currentTab === "reels" ? allPosts.filter((p) => p.isReel) : allPosts;
+      const visiblePosts = currentTab === "reels" ? allReels : allFeedPosts;
 
       if (!visiblePosts.length) {
         statusEl.style.display = "block";
         statusEl.textContent =
           currentTab === "reels"
             ? "No Reels found in Notion yet."
-            : "No posts with images found in Notion.";
+            : "No feed posts found in Notion.";
         return;
       }
 
       statusEl.style.display = "none";
       visiblePosts.forEach((post) => {
         const cell = document.createElement("div");
-        cell.className = "cell";
+        cell.className = currentTab === "reels" ? "cell reels-mode" : "cell";
         cell.dataset.id = post.id;
 
         const thumbHtml =
@@ -453,18 +545,25 @@ Lippo Mall Puri GF (pop-up)</div>
             ? `<video src="${post.cover.url}#t=0.1" muted preload="metadata"></video>`
             : `<img src="${post.cover.url}" alt="${post.title}" loading="lazy" />`;
 
-        const badgeHtml = post.isReel
-          ? '<span class="badge">▶</span>'
-          : post.isCarousel
-          ? '<span class="badge">❐</span>'
-          : "";
+        const badgeHtml =
+          currentTab === "reels"
+            ? ""
+            : post.isReel
+            ? '<span class="badge">▶</span>'
+            : post.isCarousel
+            ? '<span class="badge">❐</span>'
+            : "";
 
-        cell.innerHTML = thumbHtml + badgeHtml;
+        const dateTagHtml =
+          currentTab === "reels" && post.date
+            ? `<span class="date-tag">${post.date}</span>`
+            : "";
+
+        cell.innerHTML = thumbHtml + badgeHtml + dateTagHtml;
         cell.onclick = () => openPostModal(post);
         gridEl.appendChild(cell);
       });
 
-      // Enable drag-and-drop sorting on the main Grid tab
       if (currentTab === "grid" && window.Sortable) {
         sortableInstance = new Sortable(gridEl, {
           animation: 180,
@@ -511,8 +610,10 @@ Lippo Mall Puri GF (pop-up)</div>
 
         if (!res.ok) throw new Error(data.error || "Failed to load");
 
-        allPosts = data.posts;
-        postCountEl.textContent = allPosts.length;
+        allFeedPosts = data.posts || [];
+        allReels = data.reels || [];
+
+        postCountEl.textContent = allFeedPosts.length;
         renderGrid();
       } catch (err) {
         statusEl.textContent = `Error: ${err.message}`;
