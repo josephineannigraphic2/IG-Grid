@@ -24,29 +24,50 @@ export default async function handler(req, res) {
       return res.status(queryRes.status).json({ error: queryData.message });
     }
 
+    const isVideoFile = (name = "", url = "") =>
+      /\.(mp4|mov|webm|m4v)(\?|$)/i.test(name) ||
+      /\.(mp4|mov|webm|m4v)(\?|$)/i.test(url);
+
     const posts = queryData.results
       .map((page) => {
         const props = page.properties;
-        const files = props.Media?.files || [];
-        const firstFile = files[0];
+        const rawFiles = props.Media?.files || [];
 
-        const imageUrl =
-          firstFile?.type === "file"
-            ? firstFile.file.url
-            : firstFile?.type === "external"
-            ? firstFile.external.url
-            : null;
+        const mediaItems = rawFiles
+          .map((file) => {
+            const url =
+              file.type === "file"
+                ? file.file.url
+                : file.type === "external"
+                ? file.external.url
+                : null;
+            if (!url) return null;
+            return {
+              url,
+              type: isVideoFile(file.name, url) ? "video" : "image",
+            };
+          })
+          .filter(Boolean);
+
+        if (!mediaItems.length) return null;
+
+        // If first item is a cover image and second is a single video, treat as Reel
+        const isReel =
+          mediaItems.some((m) => m.type === "video") && mediaItems.length <= 2;
+        const isCarousel = !isReel && mediaItems.length > 1;
 
         return {
           id: page.id,
           title: props.Name?.title?.[0]?.plain_text || "Untitled",
           status: props.Status?.status?.name || props.Status?.select?.name || "",
           date: props["Publish Date"]?.date?.start || "",
-          imageUrl,
-          isCarousel: files.length > 1,
+          cover: mediaItems[0],
+          mediaItems,
+          isReel,
+          isCarousel,
         };
       })
-      .filter((post) => post.imageUrl !== null);
+      .filter(Boolean);
 
     res.setHeader("Cache-Control", "no-store, max-age=0");
     return res.status(200).json({ posts });
