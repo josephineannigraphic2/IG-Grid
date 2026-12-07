@@ -55,6 +55,41 @@
       cursor: pointer;
     }
     button:hover { opacity: 0.85; }
+    /* Profile Bio Header */
+    .profile-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .profile-top {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      margin-bottom: 10px;
+    }
+    .avatar {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      object-fit: cover;
+      background: var(--btn-bg);
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .stats {
+      display: flex;
+      gap: 20px;
+      font-size: 13px;
+    }
+    .stat-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .stat-num { font-weight: 700; font-size: 14px; }
+    .stat-label { color: var(--muted); font-size: 11px; }
+    .bio-name { font-weight: 600; font-size: 13px; margin-bottom: 2px; }
+    .bio-text { font-size: 12px; line-height: 1.4; color: var(--text); white-space: pre-line; }
+    /* Grid */
     .grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -116,12 +151,40 @@
 <body>
   <div class="phone-frame">
     <div class="toolbar">
-      <span class="handle">@yourhandle</span>
+      <!-- 1. EDIT YOUR HANDLE BELOW -->
+      <span class="handle">@josephineanni</span>
       <div class="actions">
         <button id="themeBtn" title="Toggle Dark Mode">🌓</button>
         <button id="refreshBtn">↻ Refresh</button>
       </div>
     </div>
+
+    <div class="profile-header">
+      <div class="profile-top">
+        <!-- 2. PASTE YOUR AVATAR IMAGE URL IN src="" BELOW -->
+        <img class="avatar" src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTM06GNgv90RVBu47GkTG27ppWI9Rspkpw9O5DpeJViRlhi1JXAKAK-1UI&s=10" alt="Profile" />
+        <div class="stats">
+          <div class="stat-item">
+            <span class="stat-num" id="postCount">0</span>
+            <span class="stat-label">Posts</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-num">12.4K</span>
+            <span class="stat-label">Followers</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-num">320</span>
+            <span class="stat-label">Following</span>
+          </div>
+        </div>
+      </div>
+      <!-- 3. EDIT YOUR DISPLAY NAME & BIO BELOW -->
+      <div class="bio-name">Josephine Anni</div>
+      <div class="bio-text">Understated elegance for modern women.
+Plaza Senayan Level3 | Plaza Indonesia Level4 |
+Lippo Mall Puri GF (pop-up)</div>
+    </div>
+
     <div id="grid" class="grid"></div>
     <div id="status" class="status-msg">Loading grid...</div>
   </div>
@@ -140,6 +203,7 @@
     const gridEl = document.getElementById("grid");
     const statusEl = document.getElementById("status");
     const refreshBtn = document.getElementById("refreshBtn");
+    const postCountEl = document.getElementById("postCount");
 
     async function loadGrid() {
       refreshBtn.textContent = "Syncing...";
@@ -152,6 +216,8 @@
         const data = await res.json();
 
         if (!res.ok) throw new Error(data.error || "Failed to load");
+
+        postCountEl.textContent = data.posts.length;
 
         if (!data.posts.length) {
           statusEl.textContent = "No posts with images found in Notion.";
