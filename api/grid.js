@@ -34,7 +34,7 @@ export default async function handler(req, res) {
     }
   }
 
-  // FETCH FEED POSTS & REELS
+  // FETCH FEED POSTS, REELS & STORIES
   try {
     const queryRes = await fetch(
       `https://api.notion.com/v1/databases/${DATABASE_ID}/query`,
@@ -62,6 +62,7 @@ export default async function handler(req, res) {
 
     const feedPosts = [];
     const reelsOnly = [];
+    const stories = [];
 
     for (const page of queryData.results) {
       const props = page.properties;
@@ -95,18 +96,33 @@ export default async function handler(req, res) {
 
       const title = props.Name?.title?.[0]?.plain_text || "Untitled";
       const date = props["Publish Date"]?.date?.start || "";
-      const hasVideo = mediaItems.some((m) => m.type === "video");
-      const isReel = format === "reel" || (hasVideo && mediaItems.length <= 2);
-      const isCarousel = !isReel && mediaItems.length > 1;
+      const status = props.Status?.status?.name || props.Status?.select?.name || "";
       const captionText = (props.Caption?.rich_text || [])
         .map((t) => t.plain_text)
         .join("");
+
+      // 1. STORIES (Excluded from Feed & Reels tabs; sent to stories.html)
+      if (format === "story") {
+        stories.push({
+          id: page.id,
+          title,
+          caption: captionText,
+          status,
+          date,
+          slides: mediaItems,
+        });
+        continue;
+      }
+
+      const hasVideo = mediaItems.some((m) => m.type === "video");
+      const isReel = format === "reel" || (hasVideo && mediaItems.length <= 2);
+      const isCarousel = !isReel && mediaItems.length > 1;
 
       const postObj = {
         id: page.id,
         title,
         caption: captionText,
-        status: props.Status?.status?.name || props.Status?.select?.name || "",
+        status,
         date,
         cover: mediaItems[0],
         mediaItems,
@@ -115,8 +131,7 @@ export default async function handler(req, res) {
         reelsTabOnly: format === "reel",
       };
 
-      // Format = "Reel" -> Shows ONLY on the Reels tab
-      // Format = "Post" -> Shows on the Feed tab (and also on Reels tab if it contains a video)
+      // 2. REELS-ONLY vs MAIN FEED
       if (format === "reel") {
         reelsOnly.push(postObj);
       } else {
@@ -124,15 +139,19 @@ export default async function handler(req, res) {
       }
     }
 
-    // Sort Reels tab by Publish Date (newest first)
     const allReels = [...reelsOnly, ...feedPosts.filter((p) => p.isReel)].sort(
       (a, b) => (b.date || "").localeCompare(a.date || "")
+    );
+
+    const sortedStories = [...stories].sort((a, b) =>
+      (a.date || "").localeCompare(b.date || "")
     );
 
     res.setHeader("Cache-Control", "no-store, max-age=0");
     return res.status(200).json({
       posts: feedPosts,
       reels: allReels,
+      stories: sortedStories,
     });
   } catch (err) {
     return res.status(500).json({ error: err.message });
