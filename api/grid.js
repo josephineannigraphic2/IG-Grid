@@ -150,7 +150,7 @@ export default async function handler(req, res) {
 
     // Latest to oldest date order
     const sortedStories = [...stories].sort((a, b) =>
-      (b.date || "").localeCompare(a.date || "")
+      (b.date || "").localeCompare(b.date || "")
     );
 
     res.setHeader("Cache-Control", "no-store, max-age=0");
